@@ -16,6 +16,13 @@ import factory.QueenCreator;
 import factory.KingCreator;
 import factory.PawnCreator;
 import piece.Piece;
+import facade.ChessGameFacade;
+
+
+import decorator.MoveAction;
+import decorator.BasicMoveAction;
+import decorator.MoveLoggingDecorator;
+
 
 
 public class Board {
@@ -27,6 +34,7 @@ public class Board {
     private String currentTurn;
     private JLabel turnLabel;
     private JLabel statusLabel;
+    private JButton restartButton;
     private int moveCount;  // Track move number for en passant
     
     private static Board instance;
@@ -43,6 +51,34 @@ public static synchronized Board getInstance() {
         instance = new Board();
     }
     return instance;
+}
+
+
+
+
+
+
+public void restartGame() {
+
+    // Close the current game window
+    if (window != null) {
+        window.dispose();
+    }
+
+    // Reset the board
+    board = new Piece[8][8];
+    squares = new JPanel[8][8];
+
+    // Reset selected piece
+    selectedPieceLabel = null;
+    selectedPiecePosition = null;
+
+    // Reset game information
+    currentTurn = "white";
+    moveCount = 0;
+
+    // Start a new game
+    initializeBoard();
 }
 
     // make this method public so King can use it
@@ -74,8 +110,9 @@ public static synchronized Board getInstance() {
         window.setSize(750, 850);
         window.setLayout(new BorderLayout());
 
-        JPanel topPanel = new JPanel(new GridLayout(2, 1));
+      JPanel topPanel = new JPanel(new GridLayout(3, 1));
         topPanel.setBackground(Color.LIGHT_GRAY);
+       
 
         turnLabel = new JLabel("White's Turn", SwingConstants.CENTER);
         turnLabel.setFont(new Font("Arial", Font.BOLD, 24));
@@ -85,6 +122,27 @@ public static synchronized Board getInstance() {
         statusLabel.setFont(new Font("Arial", Font.BOLD, 20));
         statusLabel.setForeground(Color.RED);
         topPanel.add(statusLabel);
+        
+        restartButton = new JButton("Restart Game");
+restartButton.setFont(new Font("Arial", Font.BOLD, 16));
+ChessGameFacade facade = new ChessGameFacade();
+
+restartButton.addActionListener(e -> {
+    int choice = JOptionPane.showConfirmDialog(
+            window,
+            "Are you sure you want to restart the game?",
+            "Restart Game",
+            JOptionPane.YES_NO_OPTION
+    );
+
+    if (choice == JOptionPane.YES_OPTION) {
+        facade.restartGame();
+    }
+});
+
+topPanel.add(restartButton);
+
+
 
         window.add(topPanel, BorderLayout.NORTH);
 
@@ -354,91 +412,27 @@ private void setupPieces() {
                     return;
                 }
 
-                // Check if this is an en passant capture
-                boolean isEnPassant = false;
-                Pawn capturedEnPassantPawn = null;
-                if (movingPiece instanceof Pawn && Math.abs(col - fromCol) == 1 && board[row][col] == null) {
-                    Piece adjacentPiece = board[fromRow][col];
-                    if (adjacentPiece instanceof Pawn) {
-                        isEnPassant = true;
-                        capturedEnPassantPawn = (Pawn) adjacentPiece;
-                    }
-                }
+                
+                
+                
+String description = describeMove(
+        fromCol, fromRow, col, row
+);
 
-                // Make the move
-                squares[fromRow][fromCol].remove(selectedPieceLabel);
-                squares[fromRow][fromCol].setBorder(null);
+MoveAction basicAction = new BasicMoveAction(
+        () -> performValidatedMove(
+                fromCol, fromRow, col, row
+        )
+);
 
-                Component[] components = clickedSquare.getComponents();
-                if (components.length > 0) {
-                    clickedSquare.remove(components[0]);
-                }
+MoveAction decoratedAction =
+        new MoveLoggingDecorator(basicAction, description);
 
-                // Handle en passant capture
-                if (isEnPassant && capturedEnPassantPawn != null) {
-                    Component[] capturedComponents = squares[fromRow][col].getComponents();
-                    if (capturedComponents.length > 0) {
-                        squares[fromRow][col].remove(capturedComponents[0]);
-                    }
-                    board[fromRow][col] = null;
-                    squares[fromRow][col].revalidate();
-                    squares[fromRow][col].repaint();
-                }
+decoratedAction.execute();
 
-                clickedSquare.add(selectedPieceLabel, BorderLayout.CENTER);
 
-                // handle castling - move the rook
-                if (movingPiece instanceof King && Math.abs(col - fromCol) == 2) {
-                    boolean isKingside = col > fromCol;
-                    int rookFromCol = isKingside ? 7 : 0;
-                    int rookToCol = isKingside ? col - 1 : col + 1;
 
-                    Piece rook = board[fromRow][rookFromCol];
-                    if (rook instanceof Rook) {
-                        // Get rook's visual component
-                        Component[] rookComponents = squares[fromRow][rookFromCol].getComponents();
-                        if (rookComponents.length > 0) {
-                            JLabel rookLabel = (JLabel) rookComponents[0];
-                            squares[fromRow][rookFromCol].remove(rookLabel);
-                            squares[fromRow][rookToCol].add(rookLabel, BorderLayout.CENTER);
 
-                            // Update rook position in board array
-                            board[fromRow][rookToCol] = rook;
-                            board[fromRow][rookFromCol] = null;
-                            rook.setX(rookToCol);
-                            rook.setHasMoved(true);
-
-                            squares[fromRow][rookFromCol].revalidate();
-                            squares[fromRow][rookFromCol].repaint();
-                            squares[fromRow][rookToCol].revalidate();
-                            squares[fromRow][rookToCol].repaint();
-                        }
-                    }
-                }
-
-                board[row][col] = movingPiece;
-                board[fromRow][fromCol] = null;
-
-                movingPiece.setX(col);
-                movingPiece.setY(row);
-                movingPiece.setHasMoved(true);
-
-                // Handle pawn double push for en passant
-                if (movingPiece instanceof Pawn && Math.abs(row - fromRow) == 2) {
-                    ((Pawn) movingPiece).markDoublePush(moveCount);
-                }
-
-                // clear en passant for all other pawns of the same color
-                clearOldEnPassant(currentTurn);
-
-                squares[fromRow][fromCol].revalidate();
-                squares[fromRow][fromCol].repaint();
-                clickedSquare.revalidate();
-                clickedSquare.repaint();
-
-                moveCount++;
-                switchTurn();
-                checkGameState();
             } else {
                 squares[fromRow][fromCol].setBorder(null);
             }
@@ -447,6 +441,145 @@ private void setupPieces() {
             selectedPiecePosition = null;
         }
     }
+    
+
+private String describeMove(
+        int fromCol, int fromRow,
+        int toCol, int toRow) {
+
+    Piece piece = board[fromRow][fromCol];
+
+    String color = piece.getColor();
+    String pieceName = piece.getClass().getSimpleName();
+
+    return color + " " + pieceName + ": "
+            + squareName(fromCol, fromRow)
+            + " -> "
+            + squareName(toCol, toRow);
+}
+
+private String squareName(int col, int row) {
+    return "" + (char) ('a' + col) + (8 - row);
+}
+
+private void performValidatedMove(
+        int fromCol, int fromRow,
+        int col, int row) {
+
+    Piece movingPiece = board[fromRow][fromCol];
+
+    JPanel fromSquare = squares[fromRow][fromCol];
+    JPanel clickedSquare = squares[row][col];
+
+    boolean isEnPassant = false;
+    Pawn capturedEnPassantPawn = null;
+
+    if (movingPiece instanceof Pawn
+            && Math.abs(col - fromCol) == 1
+            && board[row][col] == null) {
+
+        Piece adjacentPiece = board[fromRow][col];
+
+        if (adjacentPiece instanceof Pawn) {
+            isEnPassant = true;
+            capturedEnPassantPawn = (Pawn) adjacentPiece;
+        }
+    }
+
+    fromSquare.remove(selectedPieceLabel);
+    fromSquare.setBorder(null);
+
+    Component[] components = clickedSquare.getComponents();
+
+    if (components.length > 0) {
+        clickedSquare.remove(components[0]);
+    }
+
+    if (isEnPassant && capturedEnPassantPawn != null) {
+
+        Component[] capturedComponents =
+                squares[fromRow][col].getComponents();
+
+        if (capturedComponents.length > 0) {
+            squares[fromRow][col].remove(capturedComponents[0]);
+        }
+
+        board[fromRow][col] = null;
+
+        squares[fromRow][col].revalidate();
+        squares[fromRow][col].repaint();
+    }
+
+    clickedSquare.add(selectedPieceLabel, BorderLayout.CENTER);
+
+    if (movingPiece instanceof King
+            && Math.abs(col - fromCol) == 2) {
+
+        boolean isKingside = col > fromCol;
+
+        int rookFromCol = isKingside ? 7 : 0;
+        int rookToCol = isKingside ? col - 1 : col + 1;
+
+        Piece rook = board[fromRow][rookFromCol];
+
+        if (rook instanceof Rook) {
+
+            Component[] rookComponents =
+                    squares[fromRow][rookFromCol].getComponents();
+
+            if (rookComponents.length > 0) {
+
+                JLabel rookLabel = (JLabel) rookComponents[0];
+
+                squares[fromRow][rookFromCol].remove(rookLabel);
+
+                squares[fromRow][rookToCol].add(
+                        rookLabel, BorderLayout.CENTER);
+
+                board[fromRow][rookToCol] = rook;
+                board[fromRow][rookFromCol] = null;
+
+                rook.setX(rookToCol);
+                rook.setHasMoved(true);
+
+                squares[fromRow][rookFromCol].revalidate();
+                squares[fromRow][rookFromCol].repaint();
+
+                squares[fromRow][rookToCol].revalidate();
+                squares[fromRow][rookToCol].repaint();
+            }
+        }
+    }
+
+    board[row][col] = movingPiece;
+    board[fromRow][fromCol] = null;
+
+    movingPiece.setX(col);
+    movingPiece.setY(row);
+    movingPiece.setHasMoved(true);
+
+    if (movingPiece instanceof Pawn
+            && Math.abs(row - fromRow) == 2) {
+
+        ((Pawn) movingPiece).markDoublePush(moveCount);
+    }
+
+    clearOldEnPassant(currentTurn);
+
+    fromSquare.revalidate();
+    fromSquare.repaint();
+
+    clickedSquare.revalidate();
+    clickedSquare.repaint();
+
+    moveCount++;
+
+    switchTurn();
+    checkGameState();
+}
+
+
+
 
     private void clearOldEnPassant(String color) {
         for (int row = 0; row < 8; row++) {
