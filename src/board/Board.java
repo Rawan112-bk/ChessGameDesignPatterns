@@ -16,12 +16,16 @@ import factory.QueenCreator;
 import factory.KingCreator;
 import factory.PawnCreator;
 import piece.Piece;
-import facade.ChessGameFacade;
 
 
-import decorator.MoveAction;
-import decorator.BasicMoveAction;
-import decorator.MoveLoggingDecorator;
+import highlight.MoveHighlighter;
+import flyweight.HighlightFlyweight;
+import highlight.BasicMoveHighlighter;
+import highlight.SpecialMoveDecorator;
+import highlight.CaptureMoveDecorator;
+import highlight.LegalMoveDecorator;
+import java.util.ArrayList;
+import java.util.Map;
 
 
 
@@ -35,6 +39,7 @@ public class Board {
     private JLabel turnLabel;
     private JLabel statusLabel;
     private JButton restartButton;
+    private final List<Point> highlighted = new ArrayList<>();
     private int moveCount;  // Track move number for en passant
     
     private static Board instance;
@@ -64,6 +69,7 @@ public void restartGame() {
     if (window != null) {
         window.dispose();
     }
+    highlighted.clear();
 
     // Reset the board
     board = new Piece[8][8];
@@ -125,7 +131,6 @@ public void restartGame() {
         
         restartButton = new JButton("Restart Game");
 restartButton.setFont(new Font("Arial", Font.BOLD, 16));
-ChessGameFacade facade = new ChessGameFacade();
 
 restartButton.addActionListener(e -> {
     int choice = JOptionPane.showConfirmDialog(
@@ -136,9 +141,10 @@ restartButton.addActionListener(e -> {
     );
 
     if (choice == JOptionPane.YES_OPTION) {
-        facade.restartGame();
+        restartGame();
     }
 });
+
 
 topPanel.add(restartButton);
 
@@ -376,11 +382,13 @@ private void setupPieces() {
                     selectedPieceLabel = label;
                     selectedPiecePosition = new Point(col, row);
                     clickedSquare.setBorder(BorderFactory.createLineBorder(Color.YELLOW, 3));
+                    showHighlights(piece);
                 } else {
                     showInvalidTurnMessage();
                 }
             }
         } else {
+            clearHighlights();
             int fromRow = selectedPiecePosition.y;
             int fromCol = selectedPiecePosition.x;
 
@@ -415,20 +423,9 @@ private void setupPieces() {
                 
                 
                 
-String description = describeMove(
+performValidatedMove(
         fromCol, fromRow, col, row
 );
-
-MoveAction basicAction = new BasicMoveAction(
-        () -> performValidatedMove(
-                fromCol, fromRow, col, row
-        )
-);
-
-MoveAction decoratedAction =
-        new MoveLoggingDecorator(basicAction, description);
-
-decoratedAction.execute();
 
 
 
@@ -443,19 +440,36 @@ decoratedAction.execute();
     }
     
 
-private String describeMove(
-        int fromCol, int fromRow,
-        int toCol, int toRow) {
+// ---------- Decorator: colour the moves of the selected piece ----------
+private void showHighlights(Piece piece) {
+    clearHighlights();
 
-    Piece piece = board[fromRow][fromCol];
+    MoveHighlighter highlighter = new BasicMoveHighlighter(piece, board);
+    highlighter = new SpecialMoveDecorator(highlighter, piece);
+    highlighter = new CaptureMoveDecorator(highlighter, piece, board);
+    highlighter = new LegalMoveDecorator(highlighter, move -> isMoveSafe(piece, move));
 
-    String color = piece.getColor();
-    String pieceName = piece.getClass().getSimpleName();
+    for (Map.Entry<Point, HighlightFlyweight> e : highlighter.highlight().entrySet()) {
+        Point p = e.getKey();
+        e.getValue().apply(squares[p.y][p.x]);
+        highlighted.add(p);
+    }
+}
 
-    return color + " " + pieceName + ": "
-            + squareName(fromCol, fromRow)
-            + " -> "
-            + squareName(toCol, toRow);
+private void clearHighlights() {
+    for (Point p : highlighted) {
+        squares[p.y][p.x].setBackground(
+                (p.y + p.x) % 2 == 0 ? Color.WHITE : Color.GRAY);
+    }
+    highlighted.clear();
+}
+
+private boolean isMoveSafe(Piece piece, Point move) {
+    if (piece instanceof King king && Math.abs(move.x - piece.getX()) == 2
+            && !king.isCastlingPathSafe(move.x, board, this)) {
+        return false;
+    }
+    return !wouldBeInCheck(piece.getX(), piece.getY(), move.x, move.y, currentTurn);
 }
 
 private String squareName(int col, int row) {

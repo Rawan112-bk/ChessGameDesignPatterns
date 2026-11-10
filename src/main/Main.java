@@ -1,14 +1,11 @@
 package main;
 
-import facade.ChessGameFacade;
+import board.Board;
 
 public class Main {
 
     public static void main(String[] args) {
 
-        ChessGameFacade chessFacade = new ChessGameFacade();
-
-        chessFacade.startGame();
+        Board.getInstance().initializeBoard();
     }
 }
-
