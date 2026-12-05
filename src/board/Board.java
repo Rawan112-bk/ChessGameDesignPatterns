@@ -27,6 +27,17 @@ import highlight.LegalMoveDecorator;
 import java.util.ArrayList;
 import java.util.Map;
 
+// Observer pattern
+import observer.Subject;
+import observer.TurnObserver;
+import observer.StatusObserver;
+
+// Strategy pattern
+import strategy.BoardTheme;
+import strategy.ClassicTheme;
+import strategy.GreenTheme;
+import strategy.BlueTheme;
+
 
 
 public class Board {
@@ -38,6 +49,8 @@ public class Board {
     private String currentTurn;
     private JLabel turnLabel;
     private JLabel statusLabel;
+    private Subject subject;                          // Observer: the Subject
+    private BoardTheme theme = new ClassicTheme();    // Strategy: the Context holds a strategy
     private JButton restartButton;
     private final List<Point> highlighted = new ArrayList<>();
     private int moveCount;  // Track move number for en passant
@@ -116,7 +129,7 @@ public void restartGame() {
         window.setSize(750, 850);
         window.setLayout(new BorderLayout());
 
-      JPanel topPanel = new JPanel(new GridLayout(3, 1));
+      JPanel topPanel = new JPanel(new GridLayout(4, 1));
         topPanel.setBackground(Color.LIGHT_GRAY);
        
 
@@ -128,6 +141,11 @@ public void restartGame() {
         statusLabel.setFont(new Font("Arial", Font.BOLD, 20));
         statusLabel.setForeground(Color.RED);
         topPanel.add(statusLabel);
+
+        // Observer: create the Subject and attach the observers
+        subject = new Subject();
+        new TurnObserver(subject, turnLabel);
+        new StatusObserver(subject, statusLabel);
         
         restartButton = new JButton("Restart Game");
 restartButton.setFont(new Font("Arial", Font.BOLD, 16));
@@ -148,7 +166,14 @@ restartButton.addActionListener(e -> {
 
 topPanel.add(restartButton);
 
-
+             // Strategy: choose the board theme at run time
+        BoardTheme[] themes = { new ClassicTheme(), new GreenTheme(), new BlueTheme() };
+        JComboBox<BoardTheme> themeBox = new JComboBox<BoardTheme>(themes);
+        for (BoardTheme t : themes) {
+            if (t.getClass() == theme.getClass()) themeBox.setSelectedItem(t);
+        }
+        themeBox.addActionListener(e -> setTheme((BoardTheme) themeBox.getSelectedItem()));
+        topPanel.add(themeBox);
 
         window.add(topPanel, BorderLayout.NORTH);
 
@@ -161,9 +186,9 @@ topPanel.add(restartButton);
                 square.setLayout(new BorderLayout());
 
                 if ((row + col) % 2 == 0) {
-                    square.setBackground(Color.WHITE);
+                    square.setBackground(theme.getLightColor());
                 } else {
-                    square.setBackground(Color.GRAY);
+                    square.setBackground(theme.getDarkColor());
                 }
 
                 squares[row][col] = square;
@@ -341,14 +366,14 @@ private void setupPieces() {
         if (!hasLegalMoves) {
             if (inCheck) {
                 String winner = currentTurn.equals("white") ? "Black" : "White";
-                statusLabel.setText("CHECKMATE! " + winner + " wins!");
+                subject.setStatus("CHECKMATE! " + winner + " wins!");
                 disableBoard();
                 JOptionPane.showMessageDialog(window,
                         winner + " wins by checkmate!",
                         "Game Over",
                         JOptionPane.INFORMATION_MESSAGE);
             } else {
-                statusLabel.setText("STALEMATE! It's a draw!");
+                subject.setStatus("STALEMATE! It's a draw!");
                 disableBoard();
                 JOptionPane.showMessageDialog(window,
                         "The game is a draw by stalemate!",
@@ -356,9 +381,9 @@ private void setupPieces() {
                         JOptionPane.INFORMATION_MESSAGE);
             }
         } else if (inCheck) {
-            statusLabel.setText("CHECK!");
+            subject.setStatus("CHECK!");
         } else {
-            statusLabel.setText("");
+            subject.setStatus("");
         }
     }
 
@@ -459,7 +484,7 @@ private void showHighlights(Piece piece) {
 private void clearHighlights() {
     for (Point p : highlighted) {
         squares[p.y][p.x].setBackground(
-                (p.y + p.x) % 2 == 0 ? Color.WHITE : Color.GRAY);
+                (p.y + p.x) % 2 == 0 ? theme.getLightColor() : theme.getDarkColor());
     }
     highlighted.clear();
 }
@@ -614,14 +639,19 @@ private void performValidatedMove(
     }
 
     private void updateTurnLabel() {
-        String displayTurn = currentTurn.substring(0, 1).toUpperCase() + currentTurn.substring(1);
-        turnLabel.setText(displayTurn + "'s Turn");
+        subject.setTurn(currentTurn);   // Observer: notifies TurnObserver
+    }
 
-        if (currentTurn.equals("white")) {
-            turnLabel.setForeground(Color.BLACK);
-        } else {
-            turnLabel.setForeground(Color.DARK_GRAY);
+    // Strategy: change the theme at run time and recolor the squares
+    public void setTheme(BoardTheme theme) {
+        this.theme = theme;
+        for (int row = 0; row < 8; row++) {
+            for (int col = 0; col < 8; col++) {
+                squares[row][col].setBackground(
+                        (row + col) % 2 == 0 ? theme.getLightColor() : theme.getDarkColor());
+            }
         }
+        highlighted.clear();
     }
 
     private void showInvalidTurnMessage() {
